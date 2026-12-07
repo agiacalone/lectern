@@ -379,7 +379,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--grading-note-only",
         action="store_true",
-        help="(with a .yaml manifest) rewrite only GRADING_NOTE.md; no PDFs are rebuilt",
+        help="(with a .yaml manifest) rewrite only GRADING_NOTE.md and "
+             "gradescope/rubric.json; no PDFs are rebuilt",
     )
     return p
 
@@ -397,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.grading_note_only:
             note = exam_pack.write_grading_note(manifest, args.source.parent)
             print(f"  + {note.name}  (per-outcome rubric, {len(manifest.forms)} form(s))")
+            print("  + gradescope/rubric.json  (the same rows, for the browser fill)")
             return 0
         result = exam_pack.run(manifest, args.source.parent)
         print(f"  forms: {', '.join(result.forms)}")
@@ -414,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  + gradescope/  ({manifest.gradescope})")
         if result.grading_note:
             print(f"  + {result.grading_note.name}  (per-outcome rubric)")
+            print("  + gradescope/rubric.json  (the same rows, for the browser fill)")
         return 0
 
     if args.grading_note_only:

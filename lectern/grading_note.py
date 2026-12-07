@@ -9,13 +9,27 @@ Gradescope's *Export Evaluations* columns for per-distractor statistics.
 
 Graduated from the Su26 prototype (``exam1_su26/build_grading_note.py``) so
 that every ``reg-exam-build`` emits it.
+
+The same rows are also written to ``gradescope/rubric.json``, so a browser
+helper can enter them on Gradescope's *Create Rubric* page. Gradescope's own
+*Import* button only copies a rubric from another Gradescope question; it
+accepts no file.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 LETTERS = "abcdefgh"
+# Math symbols worth keeping; any other bare command is dropped by sanitize().
+_SYMBOLS = {
+    r"\rightarrow": "→", r"\leftarrow": "←", r"\Rightarrow": "⇒", r"\Leftarrow": "⇐",
+    r"\leftrightarrow": "↔", r"\to": "→", r"\times": "×", r"\cdot": "·",
+    r"\leq": "≤", r"\geq": "≥", r"\le": "≤", r"\ge": "≥", r"\neq": "≠", r"\ne": "≠",
+    r"\approx": "≈", r"\infty": "∞", r"\ldots": "…", r"\dots": "…",
+}
+_SYMBOL_RE = re.compile("(?:" + "|".join(re.escape(k) for k in _SYMBOLS) + r")(?![a-zA-Z])")
 _CHOICE_RE = re.compile(r"\\(correct|wrong)choice\{(.+?)\}\s*$", re.M)
 _ORDER_RE = re.compile(r"^\s*%\s*order:\s*(.+?)\s*$")
 _QSTART_RE = re.compile(r"\\item\b.*?\\textit\{\(\d+\s*pts?\)\}")
@@ -29,6 +43,7 @@ def sanitize(s: str) -> str:
     """LaTeX fragment -> plain text fit for a Gradescope rubric item."""
     s = s.replace("``", "“").replace("''", "”")
     s = s.replace(r"\oplus", "⊕").replace(r"\bmod", " mod ")
+    s = _SYMBOL_RE.sub(lambda m: f" {_SYMBOLS[m.group(0)]} ", s)
     s = s.replace(r"\_", "_").replace(r"\&", "&").replace(r"\%", "%").replace(r"\#", "#")
     s = s.replace("~", " ").replace("---", "—").replace("--", "–")
     s = re.sub(r"\$(.+?)\$", r"\1", s)
@@ -167,7 +182,7 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
         H.append("")
         orders = per_form_orders.get(f, {})
         for r in per_form_outline[f]:
-            H.append(f"#### {f}·Q{r.q_num} · {r.name} · {r.points} pts · {r.type.upper()}")
+            H.append(f"#### {_heading(f, r)}")
             if r.type in ("fib", "code") and r.rubric:
                 H.append(f"*Scoring:* {sanitize(r.rubric)}")
             H.append("")  # blank line before the table, or Obsidian won't render it
@@ -183,8 +198,80 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
     return "\n".join(H)
 
 
+RUBRIC_SCHEMA = "lectern.gradescope-rubric/1"
+
+
+def _heading(form: str, row) -> str:
+    """The question heading, also the title to give the Gradescope question."""
+    return f"{form}·Q{row.q_num} · {row.name} · {row.points} pts · {row.type.upper()}"
+
+
+def _numeric_points(rows: list[tuple[str, str, str]], total: int) -> list[tuple[float, bool]]:
+    """(points, reference_only) for each row of :func:`outcome_rows`.
+
+    ``+N`` and ``0`` rows are exact. ``·`` rows are blanks whose points do not
+    divide evenly: each gets an equal share rounded to two places, and the last
+    takes the remainder so the credited rows still sum to the question's points.
+    They are ``reference_only``, because the Scoring caption is the rule.
+    """
+    shared = [i for i, (p, _, _) in enumerate(rows) if p == "·"]
+    share = round(total / len(shared), 2) if shared else 0.0
+    out = []
+    for i, (p, _, _) in enumerate(rows):
+        if p != "·":
+            out.append((float(p.lstrip("+")), False))
+        elif i == shared[-1]:
+            out.append((round(total - share * (len(shared) - 1), 2), True))
+        else:
+            out.append((share, True))
+    return out
+
+
+def rubric_questions(form: str, outline, orders: dict[int, str] | None = None) -> list[dict]:
+    """Machine-readable rubric for one form: the rows of the grading note."""
+    orders = orders or {}
+    questions = []
+    for r in outline:
+        rows = outcome_rows(form, r, orders.get(r.q_num, "strict"))
+        items = []
+        for (_, key, text), (p, ref) in zip(rows, _numeric_points(rows, r.points)):
+            item = {"key": key, "points": int(p) if p == int(p) else p, "description": text}
+            if ref:
+                item["reference_only"] = True
+            items.append(item)
+        q = {"number": r.q_num, "label": f"{form}·Q{r.q_num}", "title": _heading(form, r),
+             "name": r.name, "type": r.type, "points": r.points, "items": items}
+        if r.type in ("fib", "code") and r.rubric:
+            q["scoring"] = sanitize(r.rubric)
+        questions.append(q)
+    return questions
+
+
+def rubric_data(manifest, per_form_outline, per_form_orders=None) -> dict:
+    per_form_orders = per_form_orders or {}
+    return {
+        "schema": RUBRIC_SCHEMA,
+        "course": manifest.course, "term": manifest.term, "exam": manifest.exam,
+        "scoring": "positive",
+        "forms": [{"id": f.id,
+                   "questions": rubric_questions(f.id, per_form_outline[f.id],
+                                                 per_form_orders.get(f.id))}
+                  for f in manifest.forms],
+    }
+
+
+def emit_rubric(manifest, per_form_outline, exam_root, per_form_orders=None) -> Path:
+    out = Path(exam_root) / "gradescope" / "rubric.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(rubric_data(manifest, per_form_outline, per_form_orders),
+                              ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
 def emit(manifest, per_form_outline, per_form_pages, exam_root, per_form_orders=None) -> Path:
+    """Write GRADING_NOTE.md and gradescope/rubric.json; return the note's path."""
     out = Path(exam_root) / "GRADING_NOTE.md"
     out.write_text(render(manifest, per_form_outline, per_form_pages, per_form_orders),
                    encoding="utf-8")
+    emit_rubric(manifest, per_form_outline, exam_root, per_form_orders)
     return out

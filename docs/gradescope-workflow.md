@@ -39,6 +39,8 @@ Set `gradescope: region` or `gradescope: bubble` in `exam.build.yaml`, then run
   imports no key or rubric, so this is the work order a grader enters and then
   grades from. It is self-contained enough to hand to a TA/ISA who did not
   author the exam. See §1a.
+- **`gradescope/rubric.json`** — the same rubric rows in machine-readable form,
+  for entering them on Gradescope's *Create Rubric* page without typing. See §1b.
 
 ### 1a. The grading note (`GRADING_NOTE.md`)
 
@@ -78,7 +80,44 @@ Evaluations* columns for per-distractor item analysis.
 
 To refresh the note after editing an exam that is already printed, run
 `reg-exam-build exam.build.yaml --grading-note-only`. It reads the form sources
-and rewrites only `GRADING_NOTE.md`; no PDFs are rebuilt.
+and rewrites only `GRADING_NOTE.md` and `gradescope/rubric.json`; no PDFs are
+rebuilt.
+
+### 1b. The rubric file (`gradescope/rubric.json`)
+
+Gradescope's per-question **Import…** button copies a rubric from another
+Gradescope question (any course in the same term on a Basic licence, any term on
+an institutional one). It accepts no file, so a rubric that exists only in
+`GRADING_NOTE.md` has to be entered item by item. `rubric.json` holds the same
+rows so that a browser helper can enter them.
+
+```json
+{
+  "schema": "lectern.gradescope-rubric/1",
+  "course": "CECS 378", "term": "fa26", "exam": "Exam 2",
+  "scoring": "positive",
+  "forms": [{"id": "A", "questions": [{
+    "number": 21, "label": "A·Q21",
+    "title": "A·Q21 · Common anatomy of human-pretext cases · 3 pts · MC",
+    "name": "Common anatomy of human-pretext cases", "type": "mc", "points": 3,
+    "items": [
+      {"key": "A·Q21·a", "points": 0, "description": "(a) Zero-day exploit → …"},
+      {"key": "A·Q21·b", "points": 3, "description": "(b) Low-cost human pretext → …"}
+    ]}]}]
+}
+```
+
+- **`label`** matches a Gradescope question when the outline titles start with
+  the grading-note heading (`A·Q21 · …`), as recommended in §2.
+- **`scoring: positive`**: items add points (`+N` credits, `0` does not). Set
+  the question's *Rubric Settings* to positive scoring before entering items.
+- **`reference_only`** marks blank shares that do not divide evenly. The
+  question's `scoring` caption is the rule; the shares are only a starting point.
+- Items are in grading-note order, and the keys match the note, so
+  `reg-gradescope-stats` joins either one to the evaluations export.
+
+To enter the items, use Claude in Chrome from Claude Code on the Mac:
+[gradescope-rubric-fill.md](gradescope-rubric-fill.md) has the setup and the prompt.
 
 ### Region target (fixed-template, rubric grading) — the standard
 
@@ -114,7 +153,9 @@ numbers. If your exam has any FIB or code items, use the `region` target instead
 1. **Create assignment** in Gradescope: select *Exam (variable length / fixed template)*.
 2. **Upload template:** `gradescope/A_template.pdf`. (Blank form — never the key.)
 3. **Build the outline:** add one question region per item; set point values from
-   `A_outline.csv` (the `points` column).
+   `A_outline.csv` (the `points` column). Title each question with its
+   grading-note heading (`A·Q21 · Common anatomy … · 3 pts · MC`), so graders and
+   the rubric fill can match questions by the `A·Q21` label.
 4. **Enter the answer key / rubric:** enter the correct answer per question from
    `A_outline.csv` (the `answer` column); cross-check against `A_answer_key.pdf`.
    Add rubric items for partial credit.

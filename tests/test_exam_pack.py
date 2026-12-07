@@ -356,6 +356,50 @@ def test_grading_note_round_trips_through_stats_parser(tmp_path):
     assert len(parsed["A"][2]["items"]) == 4
 
 
+def test_grading_note_writes_rubric_json(tmp_path):
+    import json
+    a = [OutlineRow(1, 2, "mc", "b", "CIA — availability", "", block=MC_BLOCK),
+         OutlineRow(2, 3, "fib", "56; 128", "FIB — key sizes", "3 pts; see blanks."),
+         OutlineRow(3, 3, "code", "deadlock", "Code — lock order", "3 pts.", block=CODE_BLOCK)]
+    b = [OutlineRow(1, 2, "mc", "c", "CIA — availability", "")]
+    _note(tmp_path, a, b)
+    data = json.loads((tmp_path / "gradescope" / "rubric.json").read_text())
+    assert data["schema"] == "lectern.gradescope-rubric/1"
+    assert data["scoring"] == "positive"
+    assert [f["id"] for f in data["forms"]] == ["A", "B"]
+    q1 = data["forms"][0]["questions"][0]
+    assert q1["label"] == "A·Q1" and q1["points"] == 2
+    assert q1["title"] == "A·Q1 · CIA — availability · 2 pts · MC"
+    assert [(i["key"], i["points"]) for i in q1["items"]] == [
+        ("A·Q1·a", 0), ("A·Q1·b", 2), ("A·Q1·c", 0), ("A·Q1·none", 0)]
+    assert q1["items"][1]["description"] == "(b) Availability"
+    # uneven blanks: shares sum to the question's points and are marked reference-only
+    q2 = data["forms"][0]["questions"][1]
+    blanks = [i for i in q2["items"] if i.get("reference_only")]
+    assert [i["points"] for i in blanks] == [1.5, 1.5]
+    assert q2["scoring"] == "3 pts; see blanks."
+    # authored rubric: items verbatim, no LaTeX
+    q3 = data["forms"][0]["questions"][2]
+    assert q3["items"][2] == {"key": "A·Q3·r3", "points": 2,
+                              "description": "Global lock order [Fix; only one counts]"}
+    # every rubric.json row is a GRADING_NOTE.md row, in the same order
+    from lectern.gradescope_stats import parse_grading_note
+    note = parse_grading_note(tmp_path / "GRADING_NOTE.md")
+    for f in data["forms"]:
+        for q in f["questions"]:
+            assert [i["key"] for i in q["items"]] == \
+                [k for _, k, _ in note[f["id"]][q["number"]]["items"]]
+
+
+def test_rubric_json_thirds_sum_to_points(tmp_path):
+    import json
+    a = [OutlineRow(1, 2, "fib", "a; b; c", "FIB — three", "2 pts across 3 blanks.")]
+    _note(tmp_path, a)
+    q = json.loads((tmp_path / "gradescope" / "rubric.json").read_text())["forms"][0]["questions"][0]
+    shares = [i["points"] for i in q["items"] if i.get("reference_only")]
+    assert shares == [0.67, 0.67, 0.66] and round(sum(shares), 2) == 2
+
+
 def test_emit_region_products_copies_and_outlines(tmp_path):
     blank = tmp_path / "A.pdf"; blank.write_bytes(b"%PDF-1.4 blank")
     key = tmp_path / "A_key.pdf"; key.write_bytes(b"%PDF-1.4 key")
@@ -613,6 +657,7 @@ def test_grading_note_only_cli_writes_note_without_pdfs(tmp_path):
     text = (fixd / "GRADING_NOTE.md").read_text()
     assert "## Form A" in text and "## Form B" in text
     assert "| Pts | Key | Rubric item (paste into Gradescope) |" in text
+    assert (fixd / "gradescope" / "rubric.json").exists()
     assert not (fixd / "build").exists()
 
 
@@ -622,3 +667,12 @@ def test_grading_note_sanitize_math():
     assert sanitize(r"$2^{2n}$") == "2^(2n)"
     assert sanitize(r"$2^{n/2}$") == "2^(n/2)"
     assert sanitize(r"\texttt{fork()} returns ``0''") == "fork() returns “0”"
+
+
+def test_grading_note_sanitize_keeps_arrows_and_relations():
+    from lectern.grading_note import sanitize
+    # 378 Fa26 Exam 2 Q21: the arrows were dropped, leaving the choices unreadable
+    assert sanitize(r"Insider threat $\to$ lateral movement $\to$ ransomware") == \
+        "Insider threat → lateral movement → ransomware"
+    assert sanitize(r"$n \leq 2^{k}$, $a \neq b$") == "n ≤ 2^k, a ≠ b"
+    assert sanitize(r"\textbf{top} $\top$") == "top"   # \to only as a whole command

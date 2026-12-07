@@ -464,6 +464,12 @@ Produced only when `gradescope:` is `region` or `bubble`. **region** → per-for
 versions) + outline; plus `gradescope_roster.csv` (Email column blank — see README
 caveat; prefer LMS/LTI sync). Full details in README `### Gradescope products`.
 
+Every Gradescope build also writes **`gradescope/rubric.json`**: the grading
+note's rubric rows in machine-readable form. Gradescope's *Import…* button only
+copies another Gradescope question's rubric and takes no file, so the items are
+entered by Claude in Chrome from Claude Code **on the Mac** (reason has no
+Chrome). Runbook and prompt: `docs/gradescope-rubric-fill.md`.
+
 Every Gradescope build also writes **`GRADING_NOTE.md`** next to the manifest: the
 ISA work order, with **one rubric row per possible outcome** of every question
 (each MC choice, both T/F sides, each FIB blank + a wrong-order row, every item of
