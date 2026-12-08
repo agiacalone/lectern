@@ -156,7 +156,7 @@ def test_apply_sets_changed_grades_likes_and_posts(tmp_path):
     grades = w[0][2]["grade_data"]
     assert grades == {"1": {"posted_grade": "5"}}  # Bo already has 3, so no change is sent
     assert sum(1 for c in w if c[1].endswith("/rating")) == 3
-    assert w[-1][1] == "/api/graphql" and w[-1][2]["variables"] == {"id": "50"}
+    assert w[-1][1] == "/api/graphql" and w[-1][2]["variables"] == {"id": "50", "graded": False}
 
 
 def test_a_ticked_deny_drops_a_tier_and_withholds_the_like(tmp_path):
