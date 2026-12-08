@@ -154,12 +154,31 @@ def test_from_note_render_has_all_components_and_ec():
     assert "the offset table purrs" in md.lower()
 
 
-def test_from_note_zero_total_gets_non_submission_note():
+def test_from_note_zero_total_without_comment_gets_non_submission_note():
     md = render_feedback_md_from_note(
         note_row(github_id="flawton", student="Floyd Lawton", total=0,
                  components=[{"label": "ROM", "score": 0, "max": 33, "ec": False}],
-                 comment="You never miss a shot — except this deadline."), MN)
+                 comment=""), MN)
     assert "No submission" in md and "0 / 100" in md
+
+
+def test_from_note_zero_total_keeps_authored_comment():
+    # Feedback doctrine: a student who submitted and scored 0 (e.g. floored by
+    # the late penalty) gets what was there, never the no-submission text.
+    md = render_feedback_md_from_note(
+        note_row(github_id="flawton", student="Floyd Lawton", total=0,
+                 components=[{"label": "ROM", "score": 0, "max": 33, "ec": False}],
+                 comment="Your work was pushed 15 days late."), MN)
+    assert "15 days late" in md and "No submission" not in md
+
+
+def test_from_note_renders_decimal_scores():
+    md = render_feedback_md_from_note(
+        note_row(total=77.6, components=[
+            {"label": "Writeup", "score": 23, "max": 25, "ec": False},
+            {"label": "Task 2", "score": 10.5, "max": 15, "ec": True}]), MN)
+    assert "**Total: 77.6 / 100**" in md
+    assert "| Task 2 (extra credit) | +10.5 / 15 |" in md
 
 
 def test_deliver_uses_injected_renderer_and_note_total(tmp_path):

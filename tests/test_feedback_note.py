@@ -176,3 +176,30 @@ def test_plain_comment_keeps_its_own_quote(tmp_path):
     p.write_text("### A — **5 / 10**\n`a1` · [repo](u)\nScore 5/10\n"
                  "_Comments:_ You wrote:\n> it works\nwhich is not a mechanism.\n")
     assert "> it works" in parse_feedback_note(str(p))[0]["comment"]
+
+
+DECIMAL_NOTE = """\
+## Per-student feedback
+
+### Andrea Camacho — **77.6 / 100**
+`andyeli13` · [repo](https://example.com/andyeli13)
+Deliverables 20/20 · Writeup 23/25 · Task 2 +10.5/15
+
+_Comments:_ Graded at your late version, two days late.
+"""
+
+
+def test_decimal_total_and_components_parse(tmp_path):
+    # Late penalties and half-point extra credit produce non-integer scores.
+    p = tmp_path / "REPORT.md"
+    p.write_text(DECIMAL_NOTE)
+    (r,) = parse_feedback_note(str(p))
+    assert r["graded"] and r["total"] == 77.6
+    assert [c["score"] for c in r["components"]] == [20, 23, 10.5]
+    assert isinstance(r["components"][0]["score"], int)
+    assert r["components"][2]["ec"] is True
+
+
+def test_scoreline_accepts_decimal_scores():
+    comps = _parse_scoreline("Writeup 23.5/25 · Task 2 +6.5/15")
+    assert [c["score"] for c in comps] == [23.5, 6.5]

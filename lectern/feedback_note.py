@@ -38,7 +38,7 @@ import re
 # dropping the student from delivery with no error.
 _HEAD = re.compile(r"^###\s+(.+?)\s+—\s+\*\*\s*(.+?)\s*/\s*(\d+)\s*\*\*(?:\s.*)?$")
 _GID = re.compile(r"`([^`]+)`")
-_COMPTOK = re.compile(r"^\s*(.+?)\s+(\+?)(\d+|__|—)\s*/\s*(\d+)\s*$")
+_COMPTOK = re.compile(r"^\s*(.+?)\s+(\+?)(\d+(?:\.\d+)?|__|—)\s*/\s*(\d+)\s*$")
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 # Rendered score-line decoration: the `github: [`id`](url)` lead and bare
 # markdown links such as `[Feedback PR](url)`. Skipped, not parsed as components.
@@ -47,7 +47,12 @@ _NO_SUBMISSION = "_no submission_"
 
 
 def _num(s):
-    return None if s in ("__", "—") else int(s)
+    """A score string → int, or float when it has a fractional part (late
+    penalties and half-point credit); `__`/`—` → None (not graded)."""
+    if s in ("__", "—"):
+        return None
+    f = float(s)
+    return int(f) if f.is_integer() else f
 
 
 def _parse_scoreline(line):
@@ -118,7 +123,7 @@ def parse_feedback_note(path):
         graded = "_" not in total_s and "—" not in total_s
         if gid:
             rows.append({"github_id": gid, "student": name,
-                         "total": int(total_s) if graded else None, "grand": grand,
+                         "total": _num(total_s) if graded else None, "grand": grand,
                          "components": components or [], "comment": comment,
                          "graded": graded})
         i = j
