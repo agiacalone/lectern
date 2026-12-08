@@ -118,6 +118,43 @@ def test_staff_are_excluded_and_full_credit_is_honoured(tmp_path):
     assert "Able, Bo" not in (tmp_path / "wd" / "REVIEW.md").read_text()
 
 
+QUIET = {"user_id": 4, "user": {"sortable_name": "Quiet, Dee", "sis_user_id": "444"},
+         "grades": {}}
+
+
+def test_full_credit_holds_for_a_student_with_no_posts(tmp_path):
+    """Found 2026-12-07: a non-poster with an arrangement kept the missing-work 0."""
+    extra = {("GET", "courses/7/enrollments"): ENROLL + [QUIET]}
+    client, _ = client_for(routes(extra))
+    ns = canvas.build_parser().parse_args(
+        ["discussions", "review", "--course-id", "7", "--week", "Week 5", "--workdir",
+         str(tmp_path / "wd"), "--exclude-sis", "999", "--full-credit-sis", "444"])
+    assert ns.func(client, ns) == 0
+    plan = json.loads((tmp_path / "wd" / "plan.json").read_text())
+    dee = next(p for p in plan if p["name"] == "Quiet, Dee")
+    assert dee["full_credit"] and dee["entries"] == []
+    assert "Quiet, Dee" not in (tmp_path / "wd" / "REVIEW.md").read_text()
+
+    extra[("POST", "courses/7/assignments/50/submissions/update_grades")] = {
+        "id": 9, "workflow_state": "completed"}
+    for e in (100, 101, 102):
+        extra[("POST", f"courses/7/discussion_topics/70/entries/{e}/rating")] = {}
+    w = run_apply(tmp_path, ["--apply"], extra).writes()
+    assert w[0][2]["grade_data"]["4"] == {"posted_grade": "5"}
+    assert not any(c[1].endswith("/rating") and "entries/4" in c[1] for c in w)
+
+
+def test_a_student_with_no_posts_and_no_arrangement_gets_no_plan_row(tmp_path):
+    extra = {("GET", "courses/7/enrollments"): ENROLL + [QUIET]}
+    client, _ = client_for(routes(extra))
+    ns = canvas.build_parser().parse_args(
+        ["discussions", "review", "--course-id", "7", "--week", "Week 5", "--workdir",
+         str(tmp_path / "wd"), "--exclude-sis", "999"])
+    assert ns.func(client, ns) == 0
+    plan = json.loads((tmp_path / "wd" / "plan.json").read_text())
+    assert "Quiet, Dee" not in {p["name"] for p in plan}  # the missing-work policy scores them
+
+
 def test_a_rerun_keeps_ticks_and_force_drops_them(tmp_path):
     note = tmp_path / "note.md"
     run_review(tmp_path, ["--note", str(note)])
