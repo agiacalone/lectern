@@ -464,9 +464,36 @@ Produced only when `gradescope:` is `region` or `bubble`. **region** → per-for
 versions) + outline; plus `gradescope_roster.csv` (Email column blank — see README
 caveat; prefer LMS/LTI sync). Full details in README `### Gradescope products`.
 
+Every Gradescope build also writes **`gradescope/rubric.json`**: the grading
+note's rubric rows in machine-readable form, and **`gradescope/rubric-fill.js`**,
+a script with that data embedded. Gradescope's *Import…* button only copies
+another Gradescope question's rubric and takes no file, so the script enters the
+question titles and points on *Edit Outline* and the items on *Create Rubric*,
+run by Claude in Chrome's javascript tool from Claude Code **on the Mac** (reason
+has no Chrome) or pasted into DevTools. `RUN = 'check'` (default, read-only) →
+`'fill'` (background; poll `'status'`) → reload → `'verify'`. Never type
+keystrokes on the rubric page: focus stays on *+ Add Rubric Item*, so each space
+adds a blank item. Runbook and prompt: `docs/gradescope-rubric-fill.md`.
+
+**Grading** uses Gradescope answer groups: `docs/gradescope-answer-groups.md`.
+Gradescope's grouping is often wrong (circled or slashed MC marks land in
+*Blank* or *Ungrouped*; on 378 Fa26 Exam 2 Q5 every answer did). Review every
+crop in every group, never score a group from its label, flag ambiguous marks
+for the instructor, keep a grading log for the final report, and **never
+publish grades**.
+
+**After grading**, `docs/gradescope-export-to-canvas.md` takes the instructor's
+export to posted Canvas grades. First, check that every rostered student is
+graded and every score equals its rubric items. Then unzip the evaluations into
+`evaluations/group<Form>/`. The form letter must match the question labels, or
+the stats join nothing. Run the item analysis, create the Canvas assignment
+with manual posting, and dry-run the push for the instructor. Apply it and
+post only on their word. Finally, record the result in the vault.
+
 Every Gradescope build also writes **`GRADING_NOTE.md`** next to the manifest: the
 ISA work order, with **one rubric row per possible outcome** of every question
-(each MC choice, both T/F sides, each FIB blank + a wrong-order row, every item of
+(each MC choice, both T/F sides, each FIB blank — or tiers when the points do not
+divide evenly across the blanks — + a wrong-order row, every item of
 an authored `Gradescope rubric` block on written questions), its points, and a
 `form·Qn·slot` key that `reg-gradescope-stats` joins back to the evaluations
 export. Graders enter the rows verbatim and only pick which applies. For an exam

@@ -47,7 +47,7 @@ from lectern.student_id import pad_student_id
 PREFIX_LAST = "Submission Time"   # last identity column before the rubric items
 SUFFIX_FIRST = "Adjustment"       # first trailing column after the rubric items
 QHEAD = re.compile(r"^####\s+(\w+)·Q(\d+)\s+·\s+(.+?)\s+·\s+(\d+)\s+pts\s+·\s+(\w+)")
-ROW = re.compile(r"^\|\s*([+\-]?\d+|·)\s*\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|\s*$")
+ROW = re.compile(r"^\|\s*([+\-]?\d+(?:\.\d+)?|·)\s*\|\s*`([^`]+)`\s*\|\s*(.+?)\s*\|\s*$")
 # Soft "no-credit blank" markers. Deliberately EXCLUDES "blank" — FIB items read
 # "blank 1 = …", so "blank" would wrongly swallow them / their order columns.
 NONE_WORDS = ("no answer", "no response", "no marks", "unknown",
