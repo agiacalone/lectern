@@ -41,6 +41,9 @@ Set `gradescope: region` or `gradescope: bubble` in `exam.build.yaml`, then run
   author the exam. See §1a.
 - **`gradescope/rubric.json`** — the same rubric rows in machine-readable form,
   for entering them on Gradescope's *Create Rubric* page without typing. See §1b.
+- **`gradescope/rubric-fill.js`** — the script that enters them: question titles
+  and points on *Edit Outline*, rubric items on *Create Rubric*. See
+  [gradescope-rubric-fill.md](gradescope-rubric-fill.md).
 
 ### 1a. The grading note (`GRADING_NOTE.md`)
 
@@ -69,7 +72,7 @@ can see that every alternative was considered.
 |---|---|
 | `mc` | one per choice, `(a)`…; only the `\correctchoice` carries `+N` |
 | `tf` | `True` and `False`; the keyed side carries `+N` |
-| `fib` | one per blank (`+N` each when the points divide evenly, else `·` and the *Scoring* caption rules), plus an `order` row for multi-blank fills unless `% order: any` precedes the question |
+| `fib` | one per blank (`+N` each) when the points divide evenly across the blanks; otherwise **tiers** by how many blanks are right (see below); plus an `order` row for multi-blank fills unless `% order: any` precedes the question |
 | `code` / written | the question's authored **Gradescope rubric** block, item for item, with its category as a `[Group]` tag (see `docs/design/exam-tex-format.md`); a code question whose answer is True/False gets the two T/F rows |
 
 Every question also ends with a `none` row (*No answer / multiple marks*) unless
@@ -78,10 +81,22 @@ rows credit, `0` rows do not and exist for feedback and statistics. Each row's
 `form·Qn·slot` key is what `reg-gradescope-stats` joins to Gradescope's *Export
 Evaluations* columns for per-distractor item analysis.
 
+**Uneven blanks are scored in tiers.** When a fill's points do not divide evenly
+across its blanks (2 pts over 3 blanks), per-blank credit would need fractions,
+so the rows are tiers instead: `all` (every blank right, full points), then
+`2of3`, `1of3`, … (keys `A·Q8·all`, `A·Q8·2of3`, …). A tier is worth the
+linear share `pts·k/n` when that is a whole or half point, else that share
+rounded down to a whole point: 2 pts over 3 blanks gives 2 / 1 / 0, 3 pts over
+2 blanks gives 3 / 1.5, 5 pts over 4 blanks gives 5 / 3 / 2.5 / 1. The
+*Scoring* caption states the tiers, and any per-blank wording the author wrote
+("1 pt per blank", "0.67 each across 3") is dropped, since it contradicts them.
+The note flags each tiered question with a *Tiers generated* callout: confirm
+the tiers before entering them.
+
 To refresh the note after editing an exam that is already printed, run
 `reg-exam-build exam.build.yaml --grading-note-only`. It reads the form sources
-and rewrites only `GRADING_NOTE.md` and `gradescope/rubric.json`; no PDFs are
-rebuilt.
+and rewrites only `GRADING_NOTE.md`, `gradescope/rubric.json` and
+`gradescope/rubric-fill.js`; no PDFs are rebuilt.
 
 ### 1b. The rubric file (`gradescope/rubric.json`)
 
@@ -111,13 +126,15 @@ rows so that a browser helper can enter them.
   the grading-note heading (`A·Q21 · …`), as recommended in §2.
 - **`scoring: positive`**: items add points (`+N` credits, `0` does not). Set
   the question's *Rubric Settings* to positive scoring before entering items.
-- **`reference_only`** marks blank shares that do not divide evenly. The
-  question's `scoring` caption is the rule; the shares are only a starting point.
+- **`tiered: true`** marks a fill whose blanks are scored in tiers (see §1a).
+  Confirm the tiers before entering them.
 - Items are in grading-note order, and the keys match the note, so
   `reg-gradescope-stats` joins either one to the evaluations export.
 
-To enter the items, use Claude in Chrome from Claude Code on the Mac:
-[gradescope-rubric-fill.md](gradescope-rubric-fill.md) has the setup and the prompt.
+To enter the titles, points and items, run `gradescope/rubric-fill.js` on the
+assignment's pages, from the DevTools console or with Claude in Chrome:
+[gradescope-rubric-fill.md](gradescope-rubric-fill.md) is the runbook. To grade
+with answer groups afterwards, see [gradescope-answer-groups.md](gradescope-answer-groups.md).
 
 ### Region target (fixed-template, rubric grading) — the standard
 

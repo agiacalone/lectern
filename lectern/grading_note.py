@@ -13,13 +13,17 @@ that every ``reg-exam-build`` emits it.
 The same rows are also written to ``gradescope/rubric.json``, so a browser
 helper can enter them on Gradescope's *Create Rubric* page. Gradescope's own
 *Import* button only copies a rubric from another Gradescope question; it
-accepts no file.
+accepts no file. ``gradescope/rubric-fill.js`` (see :mod:`lectern.rubric_fill`)
+is that helper, with the rows embedded.
 """
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
+
+from lectern import rubric_fill
 
 LETTERS = "abcdefgh"
 # Math symbols worth keeping; any other bare command is dropped by sanitize().
@@ -123,15 +127,78 @@ def outcome_rows(form: str, row, order: str = "strict") -> list[tuple[str, str, 
     elif t == "fib" or t == "code":
         seg = [sanitize(s) for s in answer.split(";") if s.strip()]
         blanks = [re.split(r"\.\s|\(", s)[0].strip() for s in seg] or ["(see Scoring)"]
-        per = pts / len(blanks)
-        even = abs(per - round(per)) < 1e-9
-        for j, b in enumerate(blanks, 1):
-            rows.append((f"+{int(round(per))}" if even else "·", key(f"b{j}"),
-                         f"blank {j} = “{b}”" + ("" if even else " (see Scoring)")))
+        nb = len(blanks)
+        if pts % nb == 0:   # even split: one row per blank
+            for j, b in enumerate(blanks, 1):
+                rows.append((f"+{pts // nb}", key(f"b{j}"), f"blank {j} = “{b}”"))
+        else:               # uneven: tiers by how many blanks are right
+            rows.append((f"+{pts}", key("all"), f"All {nb} blanks correct: {', '.join(blanks)}"))
+            for k in range(nb - 1, 0, -1):
+                rows.append((_pts_cell(tier_points(pts, k, nb)), key(f"{k}of{nb}"),
+                             f"{k} of {nb} blanks correct"))
         if len(blanks) >= 2 and order != "any":
             rows.append(("0", key("order"), "Incorrect order / wrong mapping (right values, wrong blanks)"))
+        # a wrong answer needs an item too: Gradescope leaves a submission with
+        # no item applied "ungraded"
+        wrong = ("Incorrect: neither blank matches" if nb == 2 else
+                 "Incorrect: no blank matches" if nb > 2 else "Incorrect: blank does not match")
+        rows.append(("0", key("wrong"), wrong))
     rows.append(("0", key("none"), "No answer / multiple marks"))
     return rows
+
+
+def tier_points(pts: int, k: int, n: int) -> float:
+    """Points for k of n blanks right when ``pts`` does not divide evenly by n.
+
+    The linear share ``pts·k/n`` when that is a whole or half point, else the
+    share rounded down to a whole point: 2 pts over 3 blanks gives 2 / 1 / 0.
+    """
+    exact = pts * k / n
+    if abs(exact * 2 - round(exact * 2)) < 1e-9:
+        return round(exact * 2) / 2
+    return float(math.floor(exact + 1e-9))
+
+
+def _pts_cell(p: float) -> str:
+    """``+N`` / ``+N.5`` for credit, ``0`` for none."""
+    return "0" if p == 0 else f"+{p:g}"
+
+
+_TIER_SLOT_RE = re.compile(r"·(all|\d+of\d+)$")
+# Per-blank wording an author may have written for an uneven split, which the
+# tiers replace: "1 pt per blank", "2 pts/blank", "0.67 each across 3 (2 pts total)".
+_PER_BLANK_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*pts?\.?\s*(?:per|/|for each|each)\s*blank\b[.,;]?\s*", re.I)
+_ACROSS_RE = re.compile(
+    r"\b\d*\.?\d+\s*(?:pts?\s*)?each across \d+(?:\s*blanks?)?(?:\s*\(\d+ pts? total\))?[.,;]?\s*", re.I)
+
+
+def tiers(row) -> list[tuple[str, float]]:
+    """``[(slot, points)…]`` when the question's blanks are scored in tiers, else []."""
+    out = []
+    for p, k, _ in outcome_rows("", row):
+        m = _TIER_SLOT_RE.search(k)
+        if m:
+            out.append((m.group(1), float(p.lstrip("+"))))
+    return out
+
+
+def scoring_caption(row) -> str:
+    """The question's *Scoring* caption, plain text.
+
+    For blanks scored in tiers, per-blank wording ("1 pt per blank", "0.67 each
+    across 3") contradicts the tiers, so it is dropped and the tiers are stated.
+    """
+    s = sanitize(row.rubric)
+    t = tiers(row)
+    if not t:
+        return s
+    kept = _ACROSS_RE.sub("", _PER_BLANK_RE.sub("", s)).strip()
+    nb = len(t)
+    unit = lambda p: f"{p:g} pt" + ("" if p == 1 else "s")
+    parts = [f"all {nb} blanks correct → {unit(t[0][1])}"] + \
+        [f"{slot.replace('of', ' of ')} → {unit(p)}" for slot, p in t[1:]]
+    return " ".join(f"{kept} Tiers: {'; '.join(parts)}.".split())
 
 
 def _course_tag(course: str) -> str:
@@ -173,9 +240,10 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
          if multi else f"4. Upload the scanned stack; length = {pages} pages."), "",
         "> [!note] Written-answer scoring",
         "> `fib`/`code` questions carry a **Scoring** caption, which is the "
-        "authoritative rule. Where blanks don't divide evenly the per-blank rows are "
-        "reference only (marked `·`). When two credited items share a group, only "
-        "one counts.", "",
+        "authoritative rule. Where a question's points don't divide evenly across "
+        "its blanks, it is scored in tiers by how many blanks are right (`all`, "
+        "`2of3`, …) instead of per blank; confirm those tiers before entering them. "
+        "When two credited items share a group, only one counts.", "",
     ]
     for f in forms:
         H.append(f"## Form {f}")
@@ -184,7 +252,10 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
         for r in per_form_outline[f]:
             H.append(f"#### {_heading(f, r)}")
             if r.type in ("fib", "code") and r.rubric:
-                H.append(f"*Scoring:* {sanitize(r.rubric)}")
+                H.append(f"*Scoring:* {scoring_caption(r)}")
+            if tiers(r):
+                H += ["", f"> [!warning] Tiers generated: {r.points} pts do not divide evenly "
+                          f"across {len(tiers(r))} blanks. Confirm them before entering."]
             H.append("")  # blank line before the table, or Obsidian won't render it
             H += ["| Pts | Key | Rubric item (paste into Gradescope) |", "| --: | --- | --- |"]
             for p, k, txt in outcome_rows(f, r, orders.get(r.q_num, "strict")):
@@ -206,27 +277,6 @@ def _heading(form: str, row) -> str:
     return f"{form}·Q{row.q_num} · {row.name} · {row.points} pts · {row.type.upper()}"
 
 
-def _numeric_points(rows: list[tuple[str, str, str]], total: int) -> list[tuple[float, bool]]:
-    """(points, reference_only) for each row of :func:`outcome_rows`.
-
-    ``+N`` and ``0`` rows are exact. ``·`` rows are blanks whose points do not
-    divide evenly: each gets an equal share rounded to two places, and the last
-    takes the remainder so the credited rows still sum to the question's points.
-    They are ``reference_only``, because the Scoring caption is the rule.
-    """
-    shared = [i for i, (p, _, _) in enumerate(rows) if p == "·"]
-    share = round(total / len(shared), 2) if shared else 0.0
-    out = []
-    for i, (p, _, _) in enumerate(rows):
-        if p != "·":
-            out.append((float(p.lstrip("+")), False))
-        elif i == shared[-1]:
-            out.append((round(total - share * (len(shared) - 1), 2), True))
-        else:
-            out.append((share, True))
-    return out
-
-
 def rubric_questions(form: str, outline, orders: dict[int, str] | None = None) -> list[dict]:
     """Machine-readable rubric for one form: the rows of the grading note."""
     orders = orders or {}
@@ -234,15 +284,15 @@ def rubric_questions(form: str, outline, orders: dict[int, str] | None = None) -
     for r in outline:
         rows = outcome_rows(form, r, orders.get(r.q_num, "strict"))
         items = []
-        for (_, key, text), (p, ref) in zip(rows, _numeric_points(rows, r.points)):
-            item = {"key": key, "points": int(p) if p == int(p) else p, "description": text}
-            if ref:
-                item["reference_only"] = True
-            items.append(item)
+        for cell, key, text in rows:
+            p = float(cell.lstrip("+"))
+            items.append({"key": key, "points": int(p) if p == int(p) else p, "description": text})
         q = {"number": r.q_num, "label": f"{form}·Q{r.q_num}", "title": _heading(form, r),
              "name": r.name, "type": r.type, "points": r.points, "items": items}
         if r.type in ("fib", "code") and r.rubric:
-            q["scoring"] = sanitize(r.rubric)
+            q["scoring"] = scoring_caption(r)
+        if tiers(r):
+            q["tiered"] = True
         questions.append(q)
     return questions
 
@@ -261,15 +311,17 @@ def rubric_data(manifest, per_form_outline, per_form_orders=None) -> dict:
 
 
 def emit_rubric(manifest, per_form_outline, exam_root, per_form_orders=None) -> Path:
+    """Write gradescope/rubric.json and gradescope/rubric-fill.js; return the JSON's path."""
     out = Path(exam_root) / "gradescope" / "rubric.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(rubric_data(manifest, per_form_outline, per_form_orders),
-                              ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    data = rubric_data(manifest, per_form_outline, per_form_orders)
+    out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rubric_fill.emit(data, out.parent)
     return out
 
 
 def emit(manifest, per_form_outline, per_form_pages, exam_root, per_form_orders=None) -> Path:
-    """Write GRADING_NOTE.md and gradescope/rubric.json; return the note's path."""
+    """Write GRADING_NOTE.md and gradescope/rubric.{json,-fill.js}; return the note's path."""
     out = Path(exam_root) / "GRADING_NOTE.md"
     out.write_text(render(manifest, per_form_outline, per_form_pages, per_form_orders),
                    encoding="utf-8")

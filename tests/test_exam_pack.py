@@ -373,11 +373,13 @@ def test_grading_note_writes_rubric_json(tmp_path):
     assert [(i["key"], i["points"]) for i in q1["items"]] == [
         ("A·Q1·a", 0), ("A·Q1·b", 2), ("A·Q1·c", 0), ("A·Q1·none", 0)]
     assert q1["items"][1]["description"] == "(b) Availability"
-    # uneven blanks: shares sum to the question's points and are marked reference-only
+    # uneven blanks (3 pts over 2): tiers, not per-blank shares
     q2 = data["forms"][0]["questions"][1]
-    blanks = [i for i in q2["items"] if i.get("reference_only")]
-    assert [i["points"] for i in blanks] == [1.5, 1.5]
-    assert q2["scoring"] == "3 pts; see blanks."
+    assert q2["tiered"] is True
+    assert [(i["key"], i["points"]) for i in q2["items"]] == [
+        ("A·Q2·all", 3), ("A·Q2·1of2", 1.5), ("A·Q2·order", 0), ("A·Q2·wrong", 0), ("A·Q2·none", 0)]
+    assert q2["scoring"] == "3 pts; see blanks. Tiers: all 2 blanks correct → 3 pts; 1 of 2 → 1.5 pts."
+    assert not any("reference_only" in i for q in data["forms"][0]["questions"] for i in q["items"])
     # authored rubric: items verbatim, no LaTeX
     q3 = data["forms"][0]["questions"][2]
     assert q3["items"][2] == {"key": "A·Q3·r3", "points": 2,
@@ -391,13 +393,51 @@ def test_grading_note_writes_rubric_json(tmp_path):
                 [k for _, k, _ in note[f["id"]][q["number"]]["items"]]
 
 
-def test_rubric_json_thirds_sum_to_points(tmp_path):
+def test_uneven_fib_is_scored_in_tiers(tmp_path):
     import json
-    a = [OutlineRow(1, 2, "fib", "a; b; c", "FIB — three", "2 pts across 3 blanks.")]
+    from lectern.gradescope_stats import parse_grading_note
+    # 326 Fa26: the authored caption said "1 pt per blank" on a 2-pt, 3-blank fill
+    a = [OutlineRow(8, 2, "fib", "virus; worm; trojan", "FIB — malware kinds",
+                    "Answer: virus ; worm ; trojan. 1 pt per blank, 0.67 each across 3 (2 pts total).")]
+    text = _note(tmp_path, a)
+    q = json.loads((tmp_path / "gradescope" / "rubric.json").read_text())["forms"][0]["questions"][0]
+    assert [(i["key"], i["points"], i["description"]) for i in q["items"]] == [
+        ("A·Q8·all", 2, "All 3 blanks correct: virus, worm, trojan"),
+        ("A·Q8·2of3", 1, "2 of 3 blanks correct"),
+        ("A·Q8·1of3", 0, "1 of 3 blanks correct"),
+        ("A·Q8·order", 0, "Incorrect order / wrong mapping (right values, wrong blanks)"),
+        ("A·Q8·wrong", 0, "Incorrect: no blank matches"),
+        ("A·Q8·none", 0, "No answer / multiple marks")]
+    assert q["scoring"] == ("Answer: virus ; worm ; trojan. "
+                            "Tiers: all 3 blanks correct → 2 pts; 2 of 3 → 1 pt; 1 of 3 → 0 pts.")
+    assert "1 pt per blank" not in text and "0.67" not in text
+    assert "> [!warning] Tiers generated: 2 pts do not divide evenly across 3 blanks." in text
+    # the note's tier rows parse for reg-gradescope-stats, half points included
+    assert [k for _, k, _ in parse_grading_note(tmp_path / "GRADING_NOTE.md")["A"][8]["items"]] == \
+        ["A·Q8·all", "A·Q8·2of3", "A·Q8·1of3", "A·Q8·order", "A·Q8·wrong", "A·Q8·none"]
+
+
+def test_tier_points_rule():
+    from lectern.grading_note import tier_points
+    # whole or half point when the linear share is one, else rounded down to a whole point
+    assert [tier_points(2, k, 3) for k in (2, 1)] == [1, 0]
+    assert [tier_points(3, k, 2) for k in (1,)] == [1.5]
+    assert [tier_points(5, k, 4) for k in (3, 2, 1)] == [3, 2.5, 1]
+
+
+def test_even_fib_keeps_per_blank_rows_and_caption(tmp_path):
+    import json
+    a = [OutlineRow(1, 2, "fib", "a; b", "FIB — two", "1 pt per blank.")]
     _note(tmp_path, a)
     q = json.loads((tmp_path / "gradescope" / "rubric.json").read_text())["forms"][0]["questions"][0]
-    shares = [i["points"] for i in q["items"] if i.get("reference_only")]
-    assert shares == [0.67, 0.67, 0.66] and round(sum(shares), 2) == 2
+    assert [i["key"] for i in q["items"]][:2] == ["A·Q1·b1", "A·Q1·b2"]
+    # a wrong answer has its own +0 item, before "No answer"; points total unchanged
+    assert [(i["key"], i["points"], i["description"]) for i in q["items"]][-3:] == [
+        ("A·Q1·order", 0, "Incorrect order / wrong mapping (right values, wrong blanks)"),
+        ("A·Q1·wrong", 0, "Incorrect: neither blank matches"),
+        ("A·Q1·none", 0, "No answer / multiple marks")]
+    assert sum(i["points"] for i in q["items"]) == 2
+    assert q["scoring"] == "1 pt per blank." and "tiered" not in q
 
 
 def test_emit_region_products_copies_and_outlines(tmp_path):
@@ -658,6 +698,7 @@ def test_grading_note_only_cli_writes_note_without_pdfs(tmp_path):
     assert "## Form A" in text and "## Form B" in text
     assert "| Pts | Key | Rubric item (paste into Gradescope) |" in text
     assert (fixd / "gradescope" / "rubric.json").exists()
+    assert (fixd / "gradescope" / "rubric-fill.js").exists()
     assert not (fixd / "build").exists()
 
 
