@@ -79,7 +79,11 @@ def render_feedback_md_from_note(row, manifest) -> str:
     the note (see lectern.feedback_note).
     """
     total, grand = row["total"], row["grand"]
-    comment = _NO_SUBMISSION if total == 0 else (row.get("comment") or "_See the score breakdown above._")
+    # An authored comment always wins: a 0 can be a real submission (floored by
+    # the late penalty), which the feedback doctrine says never gets the
+    # no-submission text. The stock line covers only an empty comment.
+    comment = row.get("comment") or (_NO_SUBMISSION if total == 0
+                                     else "_See the score breakdown above._")
     lines = [f"# {manifest.lab} — Feedback", "", f"**Total: {total} / {grand}**", "",
              "| Component | Score |", "| --- | --: |"]
     for c in row["components"]:
