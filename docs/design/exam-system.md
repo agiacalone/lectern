@@ -244,6 +244,17 @@ The audit trail that makes every exam defensible at grade-appeal:
    reproduced exam that does not match the archived serial is self-evidently not
    what was administered.
 
+6. **No-show ledger.** An individualized build prints one paper per roster
+   student, and every sheet is scanned to Gradescope, blanks included. A student
+   who did not sit the exam leaves their pre-printed, serialized paper unclaimed
+   in the stack, and Gradescope has no submission for them. The blank paper is
+   physical proof, and the scan is a timestamped copy of it. Together they answer
+   the "I sat the exam and you lost my paper" appeal. `reg-exam-noshow` compares
+   `register.csv` with Gradescope's scores export and lists each no-show with the
+   form and serial of their unclaimed paper (§6), so the paper can be found and
+   kept with the exam records. It also lists submissions from students with no
+   printed paper, and scans Gradescope has not matched to a student.
+
 ---
 
 ## 8. Gradescope products

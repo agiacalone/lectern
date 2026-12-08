@@ -21,6 +21,7 @@ records of running courses. All tools are vault-aware via an explicit
 | `reg-gradebook` | gradebook | Consolidate normalized grades+roster into gradebook.csv/.md |
 | `reg-exam-build` | exam_build | Assemble exam PDF(s) — single-source `.tex` or pack-mode `.yaml` (multi-form, individualized, Gradescope products) |
 | `reg-exam-verify` | exam_verify | Verify a student exam serial against the registry |
+| `reg-exam-noshow` | exam_noshow | **No-show ledger** after grading: `build/register.csv` vs Gradescope's *Download Grades* CSV(s) or Version Set zip. Lists each no-show with their unclaimed paper's form + serial, submissions from students with no printed paper, and scans Gradescope has not matched. Read-only; `--out NOSHOW.md` writes a private note. Run before posting |
 | `reg-exam-readinglist` | (standalone → lecture-materials) | Generate consolidated per-exam reading-list study guides from an exam→topics manifest |
 | `reg-lms-grades-import` | lms_grades | Normalize a Canvas grades.csv export |
 | `reg-lms-roster-import` | lms_roster | Normalize a CSULB faculty-center roster export |
@@ -511,3 +512,8 @@ the note.
 Every build is deterministically reproducible (`reg-exam-build exam.build.yaml`) and the
 register + footer Serial/ID resolve any paper to one student + one form via
 `reg-exam-verify`. Full runbook: `notes/exam-tex-doctrine.md`.
+
+**No-shows.** Every sheet is scanned, blanks included, so a no-show's serialized
+paper is unclaimed and scanned blank. After grading, `reg-exam-noshow exam.build.yaml
+--scores <Gradescope scores CSV(s) or Version Set zip> --out NOSHOW.md` lists them by
+serial (design doc §7.6, `docs/gradescope-workflow.md` §4).
