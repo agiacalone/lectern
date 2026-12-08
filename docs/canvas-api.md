@@ -318,6 +318,12 @@ grading. `--full-credit-sis` gives a student full credit whatever the count,
 for an agreed arrangement. Both take `SIS` for every section or `SIS@326-03`
 for one.
 
+> [!WARNING]
+> `--full-credit-sis` only reaches students with at least one post. A
+> full-credit student who posts nothing gets no grade from `apply`, and
+> Canvas's missing-work policy then gives them 0. Set those weeks by hand
+> with `grades-push` (found 2026-12-07: Arya Bandari, 326 §01 Weeks 9 and 11).
+
 > [!CAUTION]
 > **`--post` makes every grade on the assignment visible**, including the
 > missing-work zeros. Read the dry run first.

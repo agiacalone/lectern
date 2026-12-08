@@ -482,6 +482,14 @@ crop in every group, never score a group from its label, flag ambiguous marks
 for the instructor, keep a grading log for the final report, and **never
 publish grades**.
 
+**After grading**, `docs/gradescope-export-to-canvas.md` takes the instructor's
+export to posted Canvas grades. First, check that every rostered student is
+graded and every score equals its rubric items. Then unzip the evaluations into
+`evaluations/group<Form>/`. The form letter must match the question labels, or
+the stats join nothing. Run the item analysis, create the Canvas assignment
+with manual posting, and dry-run the push for the instructor. Apply it and
+post only on their word. Finally, record the result in the vault.
+
 Every Gradescope build also writes **`GRADING_NOTE.md`** next to the manifest: the
 ISA work order, with **one rubric row per possible outcome** of every question
 (each MC choice, both T/F sides, each FIB blank — or tiers when the points do not

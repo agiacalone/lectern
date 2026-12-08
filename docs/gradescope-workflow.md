@@ -258,6 +258,11 @@ for accented names.
 
 ### Getting totals back into lectern
 
+The route used for FA26 Exam 2 is the instructor's export plus `reg-canvas
+grades-push`, step by step in
+[gradescope-export-to-canvas.md](gradescope-export-to-canvas.md). The LTI route
+below is the alternative.
+
 Gradescope has no public API for instructors, and a Canvas token does not reach
 it. The supported connection is Gradescope's Canvas tool (LTI 1.3), which many
 campuses install for every course. Link the Gradescope course to its Canvas
