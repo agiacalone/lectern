@@ -358,9 +358,11 @@ def review(client: CanvasClient, args, targets) -> int:
             tally = Counter()
             for uid, s in studs.items():
                 ents = per.get(uid, [])
-                if not ents:
-                    continue
                 forced = s["sis"] in full
+                # A full-credit arrangement holds whether or not they post. Without
+                # a plan row, a non-poster kept the missing-work 0 (2026-12-07).
+                if not ents and not forced:
+                    continue
                 plan.append({"course": t.course_id, "label": key, "assignment": a["id"],
                              "topic": topic["id"], "week": week, "user": uid,
                              "name": s["name"], "full_credit": forced,
