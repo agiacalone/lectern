@@ -69,6 +69,7 @@ This is a deliberate design principle, not an accident. Proprietary LMS gradeboo
 | `reg-gradescope-stats` | `gradescope_stats` | Per-outcome **item analysis** from Gradescope *Export Evaluations* — per-distractor stats joined to the grading-note `form·Qn·slot` keys; flags dead distractors, over-key distractors, and the miskey alarm. Emits `ITEM_ANALYSIS.md`, a self-contained newspaper/agate **broadsheet**, and a per-student×question `item_scores` matrix. |
 | `reg-exam-build` | `exam_build` | Assemble exam PDFs — single-source `.tex` mode or pack-mode `.yaml` manifest (multi-form A/B/C, per-student individualized, Gradescope products). See below. |
 | `reg-exam-verify` | `exam_verify` | Verify a student exam serial against the register. Confirms which form and which student a paper belongs to. |
+| `reg-exam-noshow` | `exam_noshow` | List who did not sit an individualized exam: the build register compared with Gradescope's scores export. Gives each no-show's unclaimed paper serial, and flags submissions with no printed paper and scans Gradescope has not matched. |
 | `reg-lms-grades-import` | `lms_grades` | Normalize a Canvas `grades.csv` export to Lectern's canonical format. |
 | `reg-canvas` | `canvas` + `canvas_api` | **Canvas API.** Reads: `whoami`, `courses` (`--bind` links each section to its Canvas course in the class note), `grades-export` (the gradebook in Canvas's own export layout, so `reg-lms-grades-import` and `reg-gradebook export-canvas --template` take it unchanged), `roster-check` (Canvas compared with the registrar roster), `audit` (ungraded or unposted work, empty weighted groups, a missing-submission policy that is off). Writes, each a **dry run until `--apply`**: `grades-push` (an overlay CSV, changed cells only; a blank never clears a grade), `announce`, `discussion` and `assignment` (both unpublished by default), `syllabus` (refuses a file without its serial), and `discussions` (grades discussion assignments by post count: `review` writes the short list to judge as a vault note with a deny box per post, `apply` sets scores and likes). The token lives in one mode-600 file and is sent to one host. See [docs/canvas-api.md](docs/canvas-api.md). |
 | `reg-lms-roster-import` | `lms_roster` | Normalize a faculty-center enrollment roster (`.xls`/`.xlsx`) to Lectern's canonical format. |
@@ -138,6 +139,7 @@ lectern/
   exam_pack.py          multi-form / individualized / Gradescope orchestration
   exam_serial.py        source serial + per-student serial computation
   exam_verify.py        register-based serial verification
+  exam_noshow.py        no-show ledger: register vs Gradescope scores
   lms_grades.py         Canvas grades CSV normalization
   lms_roster.py         enrollment roster normalization (.xls → .csv)
   canvas_api.py         Canvas REST client: the only module that reads the token

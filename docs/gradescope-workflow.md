@@ -244,6 +244,33 @@ Full appeals procedure: [design/exam-tex-format.md — Grade-appeals reproductio
 
 ---
 
+### No-show ledger: who did not sit the exam
+
+Scan **every** sheet in the stack, blanks included. A student who did not sit the
+exam leaves their pre-printed, serialized paper blank and unclaimed, and the scan
+records it. After grading, download each form's scores (*Review Grades → Download
+Grades*, CSV; for a Version Set, its combined zip) and run:
+
+```bash
+reg-exam-noshow exam.build.yaml --scores Exam_2_scores.csv --out NOSHOW.md
+reg-exam-noshow exam.build.yaml --scores Exam_1_Version_Set_Scores.zip --out NOSHOW.md
+```
+
+It matches `build/register.csv` to Gradescope by student ID (from the manifest's
+roster), and reports three lists:
+
+| List | Meaning | What to do |
+|---|---|---|
+| **No-shows** | On the register, no submission in any form | Pull the paper with that serial from the stack and keep it with the exam records |
+| **Not on the register** | A submission from a student the build printed no paper for | Usually a late add who wrote on a spare copy; check the paper |
+| **Unmatched submissions** | A scan Gradescope has not assigned to anyone | Match it in Gradescope (the footer serial names the student; `reg-exam-verify` confirms it), then rerun |
+
+A student counts as present when any form's export has a submission for them, so
+a Version Set student shown `Missing` in form A but graded in form B is present.
+Run it before posting grades: an unmatched scan is often a student who would
+otherwise show as a no-show. The command only reads; `--out` writes a private
+Markdown note.
+
 ## 5. Roster
 
 Gradescope matches submissions primarily by **email**, which lectern's roster CSV

@@ -29,6 +29,7 @@ make_wrapper reg-term-archive          lectern.term_archive
 make_wrapper reg-gradebook             lectern.gradebook
 make_wrapper reg-exam-build            lectern.exam_build
 make_wrapper reg-exam-verify           lectern.exam_verify
+make_wrapper reg-exam-noshow           lectern.exam_noshow
 make_wrapper reg-lms-grades-import     lectern.lms_grades
 make_wrapper reg-lms-roster-import     lectern.lms_roster
 make_wrapper reg-classroom-roster-seed lectern.classroom_seed
