@@ -20,6 +20,8 @@ Read-only:
 Writes (**dry run unless ``--apply``**):
 
 - ``grades-push``    apply a Canvas-format import CSV, changed cells only
+- ``grades-post``    post an assignment's hidden grades, so students see them
+                     (``--graded-only`` leaves ungraded students hidden)
 - ``announce``       post an announcement (e.g. ``reg-c50 post``'s ANNOUNCE.md)
 - ``discussion``     create a discussion topic, unpublished by default
 - ``assignment``     create an assignment (``--lab N`` fills it from the vault)
@@ -507,6 +509,79 @@ def cmd_grades_push(client: CanvasClient, args) -> int:
     return 0
 
 
+# ── posting grades ───────────────────────────────────────────────────────────
+
+
+def find_assignment(assigns: list[dict], wanted: str, label: str) -> dict:
+    """One assignment by Canvas id or exact name (case-insensitive)."""
+    w = wanted.strip()
+    if w.isdigit():
+        hits = [a for a in assigns if a.get("id") == int(w)]
+    else:
+        hits = [a for a in assigns if str(a.get("name", "")).strip().lower() == w.lower()]
+    if not hits:
+        raise CanvasCmdError(f"{label}: no assignment {wanted!r}. Names must match exactly; "
+                             "the gradebook column header shows the id in parentheses.")
+    if len(hits) > 1:
+        ids = ", ".join(str(a["id"]) for a in hits)
+        raise CanvasCmdError(f"{label}: {len(hits)} assignments are named {wanted!r} "
+                             f"(ids {ids}); pass the id instead.")
+    return hits[0]
+
+
+def posting_state(client: CanvasClient, course_id: int, assignment_id: int) -> dict:
+    """Count an assignment's submissions by grade and visibility.
+
+    ``hidden`` is graded (or excused) but not yet shown to the student;
+    ``ungraded`` has no grade yet. Reads only scores and timestamps.
+    """
+    n = {"graded": 0, "excused": 0, "hidden": 0, "ungraded": 0}
+    for sub in client.get_all(f"courses/{course_id}/assignments/{assignment_id}/submissions"):
+        if sub.get("excused"):
+            n["excused"] += 1
+        elif sub.get("score") is not None:
+            n["graded"] += 1
+        else:
+            n["ungraded"] += 1
+            continue
+        if not sub.get("posted_at"):
+            n["hidden"] += 1
+    return n
+
+
+def cmd_grades_post(client: CanvasClient, args) -> int:
+    """Post (reveal) hidden grades for named assignments in each section."""
+    targets = resolve_targets(args)
+    planned = 0
+    for t in targets:
+        assigns = list(client.get_all(f"courses/{t.course_id}/assignments"))
+        print(f"{t.label} (course {t.course_id})")
+        for wanted in args.assignment:
+            a = find_assignment(assigns, wanted, t.label)
+            n = posting_state(client, t.course_id, a["id"])
+            policy = "manual" if a.get("post_manually") else "automatic"
+            print(f"  {a['name']} ({a['id']}): {n['graded']} graded, {n['excused']} excused, "
+                  f"{n['ungraded']} ungraded; {n['hidden']} hidden; posting policy {policy}")
+            if not n["hidden"]:
+                print("    nothing hidden; skipped")
+                continue
+            if n["ungraded"] and not args.graded_only:
+                print(f"    note: {n['ungraded']} student(s) have no grade yet. Posting to "
+                      "everyone shows a grade entered for them later at once; "
+                      "--graded-only keeps those hidden.")
+            planned += 1
+            if not args.apply:
+                print(f"    dry run: would show {n['hidden']} grade(s) to students.")
+                continue
+            canvas_grading.post_assignment_grades(client, a["id"], graded_only=args.graded_only)
+            after = posting_state(client, t.course_id, a["id"])
+            print(f"    posted: {n['hidden'] - after['hidden']} grade(s) now visible"
+                  + (f", {after['hidden']} still hidden" if after["hidden"] else ""))
+    if planned and not args.apply:
+        print("dry run: nothing posted. Re-run with --apply to show these grades to students.")
+    return 0
+
+
 # ── content: announcements, discussions, assignments, syllabus ──────────────
 
 
@@ -735,6 +810,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--only", nargs="+", help="assignment titles or ids to push")
     writes(sp)
     sp.set_defaults(func=cmd_grades_push)
+
+    sp = sub.add_parser("grades-post",
+                        help="post (show students) an assignment's hidden grades")
+    target(sp)
+    sp.add_argument("--assignment", required=True, nargs="+", metavar="NAME_OR_ID",
+                    help='one or more exact assignment names (e.g. "Exam 2") or Canvas ids')
+    sp.add_argument("--graded-only", action="store_true",
+                    help="post graded submissions only (Canvas's \"Graded\"); "
+                         "default posts everyone, so later grades show at once")
+    writes(sp)
+    sp.set_defaults(func=cmd_grades_post)
 
     for name, helptext in (("announce", "post an announcement"),
                            ("discussion", "create a discussion topic")):

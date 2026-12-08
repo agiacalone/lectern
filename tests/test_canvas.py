@@ -330,6 +330,93 @@ def test_push_apply_posts_one_bulk_update(tmp_path):
                               {"grade_data": {"501": {"posted_grade": "58"}}})]
 
 
+# ── grades-post ─────────────────────────────────────────────────────────────
+
+POST_ASSIGNS = [
+    {"id": 11, "name": "Exam 2", "post_manually": True},
+    {"id": 12, "name": "Week 1", "post_manually": False},
+    {"id": 13, "name": "Dup"}, {"id": 14, "name": "Dup"},
+]
+HIDDEN = [
+    {"user_id": 501, "score": 40, "excused": False, "posted_at": None},
+    {"user_id": 502, "score": None, "excused": True, "posted_at": None},
+    {"user_id": 503, "score": None, "excused": False, "posted_at": None},
+]
+SHOWN = [dict(s, posted_at="2026-12-08T00:00:00Z") for s in HIDDEN]
+
+
+def post_routes(graphql=None):
+    """Exam 2 has two hidden grades until the mutation runs, then none."""
+    state = {"posted": False}
+
+    def mutation(data):
+        state["posted"] = True
+        return graphql or {"data": {"postAssignmentGrades": {
+            "progress": {"_id": "88", "state": "queued"}, "errors": None}}}
+
+    return {
+        ("GET", "courses/77/assignments"): POST_ASSIGNS,
+        ("GET", "courses/77/assignments/11/submissions"):
+            lambda _: SHOWN if state["posted"] else HIDDEN,
+        ("GET", "courses/77/assignments/12/submissions"): SHOWN,
+        ("POST", "/api/graphql"): mutation,
+        ("GET", "progress/88"): {"id": 88, "workflow_state": "completed"},
+    }
+
+
+def test_grades_post_dry_run_counts_and_writes_nothing(capsys):
+    client, fake = client_for(post_routes())
+    rc = canvas.main(["grades-post", "--course-id", "77", "--assignment", "exam 2"],
+                     client=client)
+    out = capsys.readouterr().out
+    assert rc == 0 and fake.writes() == []
+    assert "1 graded, 1 excused, 1 ungraded; 2 hidden; posting policy manual" in out
+    assert "would show 2 grade(s)" in out and "--graded-only keeps those hidden" in out
+
+
+def test_grades_post_apply_posts_waits_and_rechecks(capsys):
+    client, fake = client_for(post_routes())
+    rc = canvas.main(["grades-post", "--course-id", "77", "--assignment", "11", "--apply"],
+                     client=client)
+    assert rc == 0
+    [(method, path, data)] = fake.writes()
+    assert path == "/api/graphql" and data["variables"] == {"id": "11", "graded": False}
+    assert ("GET", "progress/88", None) in fake.calls
+    assert "posted: 2 grade(s) now visible" in capsys.readouterr().out
+
+
+def test_grades_post_graded_only_is_passed_through():
+    client, fake = client_for(post_routes())
+    canvas.main(["grades-post", "--course-id", "77", "--assignment", "Exam 2",
+                 "--graded-only", "--apply"], client=client)
+    assert fake.writes()[0][2]["variables"]["graded"] is True
+
+
+def test_grades_post_skips_an_assignment_with_nothing_hidden(capsys):
+    client, fake = client_for(post_routes())
+    rc = canvas.main(["grades-post", "--course-id", "77", "--assignment", "Week 1", "--apply"],
+                     client=client)
+    assert rc == 0 and fake.writes() == []
+    assert "nothing hidden; skipped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name,msg", [("Dup", "pass the id instead"), ("Exam 9", "no assignment")])
+def test_grades_post_refuses_an_unknown_or_ambiguous_name(name, msg, capsys):
+    client, fake = client_for(post_routes())
+    rc = canvas.main(["grades-post", "--course-id", "77", "--assignment", name, "--apply"],
+                     client=client)
+    assert rc == 2 and fake.writes() == [] and msg in capsys.readouterr().err
+
+
+def test_grades_post_reports_a_graphql_error(capsys):
+    bad = {"data": {"postAssignmentGrades": {"progress": None,
+                                             "errors": [{"message": "not allowed"}]}}}
+    client, _ = client_for(post_routes(graphql=bad))
+    rc = canvas.main(["grades-post", "--course-id", "77", "--assignment", "Exam 2", "--apply"],
+                     client=client)
+    assert rc == 2 and "posting failed: not allowed" in capsys.readouterr().err
+
+
 # ── content ──────────────────────────────────────────────────────────────────
 
 

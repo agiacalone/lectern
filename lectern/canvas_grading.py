@@ -462,8 +462,35 @@ def denials(wd: Path, note: Path | None) -> set[int]:
     return deny
 
 
-POST_GRADES = ("mutation($id: ID!){postAssignmentGrades(input:{assignmentId:$id})"
-               "{progress{id} errors{message}}}")
+# Canvas has no REST call that posts an assignment's grades; the gradebook's
+# "Post grades" button runs this GraphQL mutation. ``gradedOnly`` false is the
+# button's "Everyone": every submission is marked posted, so a grade entered
+# later shows at once. Progress ``_id`` is the REST id the job is polled on.
+POST_GRADES = ("mutation($id: ID!, $graded: Boolean){postAssignmentGrades("
+               "input:{assignmentId:$id, gradedOnly:$graded})"
+               "{progress{_id state} errors{attribute message}}}")
+
+
+def post_assignment_grades(client: CanvasClient, assignment_id: int | str, *,
+                           graded_only: bool = False, wait: bool = True) -> None:
+    """Post (reveal) one assignment's hidden grades to students.
+
+    Raises :class:`GradingError` on a GraphQL error and waits for Canvas's
+    background job, so a return means the grades are visible.
+    """
+    r, _ = client.request("POST", f"{client.base}/api/graphql",
+                          data={"query": POST_GRADES,
+                                "variables": {"id": str(assignment_id), "graded": graded_only}},
+                          idempotent=True)
+    r = r or {}
+    payload = (r.get("data") or {}).get("postAssignmentGrades") or {}
+    errs = payload.get("errors") or r.get("errors")
+    if errs:
+        msgs = "; ".join(e.get("message", str(e)) if isinstance(e, dict) else str(e) for e in errs)
+        raise GradingError(f"assignment {assignment_id}: posting failed: {msgs}")
+    prog = payload.get("progress") or {}
+    if wait and prog.get("_id"):
+        client.wait_progress({"id": prog["_id"]})
 
 
 def apply(client: CanvasClient, args) -> int:
@@ -512,12 +539,10 @@ def apply(client: CanvasClient, args) -> int:
             client.post(f"courses/{cid}/discussion_topics/{tid}/entries/{e}/rating", {"rating": 1},
                         idempotent=True)
         if args.post:
-            r, _ = client.request("POST", f"{client.base}/api/graphql",
-                                  data={"query": POST_GRADES, "variables": {"id": str(aid)}},
-                                  idempotent=True)
-            errs = (((r or {}).get("data") or {}).get("postAssignmentGrades") or {}).get("errors")
-            if errs:
-                raise GradingError(f"{label} {week}: posting failed: {errs}")
+            try:
+                post_assignment_grades(client, aid)
+            except GradingError as e:
+                raise GradingError(f"{label} {week}: {e}") from None
     print("dry run; add --apply to send" if not args.apply else "done")
     return 0
 

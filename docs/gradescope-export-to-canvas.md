@@ -104,9 +104,15 @@ The section's Canvas course ID comes from its class note (`reg-canvas courses
    needs an explanation.
 5. **On the instructor's go**, run the same command with `--apply`. Read the
    submissions back and compare every score with the file.
-6. **Post** only when the instructor says so. There is no `reg-canvas` command
-   for posting yet. Call the GraphQL mutation `canvas_grading.POST_GRADES` with
-   the assignment ID, then read the submissions back until none is hidden.
+6. **Post** only when the instructor says so:
+
+   ```sh
+   reg-canvas grades-post --term fa26 --vault-root <V> --course "CECS 326" \
+     --section 03 --assignment "Exam 2"     # read the counts, then add --apply
+   ```
+
+   The dry run should show every graded student as hidden. After `--apply` it
+   reports how many grades became visible; expect none still hidden.
 
 ## 5. Records
 

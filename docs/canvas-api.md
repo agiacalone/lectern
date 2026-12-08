@@ -159,6 +159,7 @@ All of these are dry runs until you add `--apply`.
 | Command | What it creates or changes | Default |
 |---|---|---|
 | `grades-push` | Grades, from a Canvas-format import CSV | Changed cells only |
+| `grades-post` | Shows students an assignment's hidden grades | Posts to everyone; `--graded-only` keeps ungraded students hidden |
 | `announce` | An announcement | Posts at once (use `--delay-until` to schedule) |
 | `discussion` | A discussion topic | Unpublished |
 | `assignment` | An assignment | Unpublished, submission type `none` |
@@ -195,6 +196,38 @@ as `old → new`. It also has four safeguards:
 
 `--only` limits the push to the named assignments. The push acts on one
 section at a time.
+
+### Post grades
+
+An assignment with a manual posting policy keeps its grades hidden from
+students until they are posted. `grades-post` does what the gradebook's
+**Post grades** button does, for the named assignments in every section the
+target covers:
+
+```sh
+reg-canvas grades-post --term fa26 --vault-root <V> --course "CECS 326" \
+    --assignment "Exam 2"                 # read the counts, then add --apply
+```
+
+The dry run prints, for each section, how many submissions are graded,
+excused and ungraded, how many grades are still hidden, and the posting
+policy. A section with nothing hidden is skipped. With `--apply` it posts,
+waits for Canvas to finish, and reads the submissions back to report how many
+grades became visible.
+
+- **`--assignment`** takes exact names (case is ignored) or Canvas IDs. A name
+  shared by two assignments is refused; pass the ID. Names must match in every
+  section the command covers, so use IDs when sections name the work
+  differently.
+- **Everyone or graded only.** By default it posts to everyone, as the button's
+  *Everyone* choice does: a grade entered later for an ungraded student shows
+  at once. `--graded-only` posts only graded submissions. The dry run warns
+  when some students have no grade yet.
+- **Posting is the step students see.** An agent shows the dry run and posts
+  only on the instructor's word.
+- Canvas has no REST call for this. The command uses the GraphQL mutation
+  `postAssignmentGrades` (`canvas_grading.post_assignment_grades`), which
+  `discussions apply --post` also uses.
 
 ### Post an announcement
 
