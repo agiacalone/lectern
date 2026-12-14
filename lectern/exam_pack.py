@@ -171,6 +171,11 @@ def _classify(block: str) -> str:
         return "code"
     if "\\textsc{T" in b or re.search(r"\bT\s*/\s*F\b", b):
         return "tf"
+    # A written question with no choices to circle: answer lines, or a
+    # \textsc{Short answer.} label. Without this it fell through to "mc".
+    if "\\correctchoice" not in b and (
+            "\\writelines" in b or re.search(r"\\textsc\{short answer", b, re.I)):
+        return "sa"
     if "\\correctchoice" in b or re.search(r"\\begin\{enumerate\}\[label=\(\\alph", b):
         return "mc"
     if "\\rule[" in b or "\\_\\_\\_" in b or "fill in the blank" in b.lower():
@@ -259,7 +264,7 @@ def parse_outline_from_tex(tex_content: str) -> list[OutlineRow]:
         if not name:
             raise SystemExit(f"exam_pack: question {q} is missing a '% name:' annotation")
         if not rubric:
-            if qtype in ("fib", "code"):
+            if qtype in ("fib", "code", "sa"):
                 raise SystemExit(
                     f"exam_pack: missing rubric annotation on {qtype} question {q}"
                 )

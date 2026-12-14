@@ -191,6 +191,46 @@ def test_missing_rubric_on_fib_errors(tmp_path):
         parse_outline_from_tex(tex)
 
 
+SA_TEX = (
+    "\\begin{document}\\begin{enumerate}\n"
+    "% name: reading q1\n"
+    "% rubric: 3 pts additive.\n"
+    "\\item \\textit{(3 pts)}~\\textsc{Short answer.}~Why?\n"
+    "  \\ifanswers \\textit{Key:} because.\n"
+    "    \\begin{itemize}\\item \\textbf{+3}~Says why \\textit{(Why)}\\end{itemize}\n"
+    "  \\else \\writelines{5} \\fi\n"
+    "\\end{enumerate}\\end{document}"
+)
+
+
+def test_short_answer_is_its_own_type():
+    # Regression: a written question with answer lines fell through to "mc",
+    # so the grading note and the Gradescope title called it multiple choice.
+    (row,) = parse_outline_from_tex(SA_TEX)
+    assert row.type == "sa"
+
+
+def test_answer_lines_alone_make_a_short_answer():
+    tex = SA_TEX.replace("\\textsc{Short answer.}~", "")
+    assert parse_outline_from_tex(tex)[0].type == "sa"
+
+
+def test_mc_with_work_lines_stays_mc():
+    tex = (
+        "\\begin{document}\\begin{enumerate}\n"
+        "% name: MC show work\n"
+        "\\item \\textit{(2 pts)}~pick \\correctchoice{x} \\writelines{2}\n"
+        "  \\ifanswers \\textbf{Answer:} a \\fi\n"
+        "\\end{enumerate}\\end{document}"
+    )
+    assert parse_outline_from_tex(tex)[0].type == "mc"
+
+
+def test_missing_rubric_on_short_answer_errors():
+    with pytest.raises(SystemExit, match="rubric.*sa question 1"):
+        parse_outline_from_tex(SA_TEX.replace("% rubric: 3 pts additive.\n", ""))
+
+
 def test_mc_default_rubric_when_unannotated():
     tex = (
         "\\begin{document}\\begin{enumerate}\n"
@@ -343,6 +383,18 @@ def test_grading_note_uses_authored_gradescope_rubric(tmp_path):
     assert "| 0 | `A·Q1·r4` | Blank / off-topic [catchall] |" in text
     assert "`A·Q1·none`" not in text   # the authored catchall replaces it
     assert "\\" not in text
+
+
+def test_grading_note_short_answer(tmp_path):
+    a = [OutlineRow(1, 3, "sa", "", "reading q1", "3 pts additive.", block=CODE_BLOCK)]
+    text = _note(tmp_path, a)
+    assert "A·Q1 · reading q1 · 3 pts · SA" in text
+    assert "*Scoring:* 3 pts additive." in text
+    assert "| +1 | `A·Q1·r1` | Names deadlock [Outcome] |" in text
+    # with no authored rubric there is still an item to apply for credit
+    bare = _note(tmp_path, [OutlineRow(1, 3, "sa", "", "essay", "Whole or nothing.")])
+    assert "| +3 | `A·Q1·full` | Full credit (see Scoring) |" in bare
+    assert "`A·Q1·none`" in bare
 
 
 def test_grading_note_round_trips_through_stats_parser(tmp_path):
