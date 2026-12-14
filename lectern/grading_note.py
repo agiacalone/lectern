@@ -143,6 +143,8 @@ def outcome_rows(form: str, row, order: str = "strict") -> list[tuple[str, str, 
         wrong = ("Incorrect: neither blank matches" if nb == 2 else
                  "Incorrect: no blank matches" if nb > 2 else "Incorrect: blank does not match")
         rows.append(("0", key("wrong"), wrong))
+    elif t == "sa":  # no authored rubric: whole or nothing, per the Scoring caption
+        rows.append((f"+{pts}", key("full"), "Full credit (see Scoring)"))
     rows.append(("0", key("none"), "No answer / multiple marks"))
     return rows
 
@@ -239,7 +241,7 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
         (f"4. Upload each form's scanned stack to its own version; length = {pages} pages."
          if multi else f"4. Upload the scanned stack; length = {pages} pages."), "",
         "> [!note] Written-answer scoring",
-        "> `fib`/`code` questions carry a **Scoring** caption, which is the "
+        "> `fib`/`code`/`sa` questions carry a **Scoring** caption, which is the "
         "authoritative rule. Where a question's points don't divide evenly across "
         "its blanks, it is scored in tiers by how many blanks are right (`all`, "
         "`2of3`, …) instead of per blank; confirm those tiers before entering them. "
@@ -251,7 +253,7 @@ def render(manifest, per_form_outline, per_form_pages, per_form_orders=None) -> 
         orders = per_form_orders.get(f, {})
         for r in per_form_outline[f]:
             H.append(f"#### {_heading(f, r)}")
-            if r.type in ("fib", "code") and r.rubric:
+            if r.type in ("fib", "code", "sa") and r.rubric:
                 H.append(f"*Scoring:* {scoring_caption(r)}")
             if tiers(r):
                 H += ["", f"> [!warning] Tiers generated: {r.points} pts do not divide evenly "
@@ -289,7 +291,7 @@ def rubric_questions(form: str, outline, orders: dict[int, str] | None = None) -
             items.append({"key": key, "points": int(p) if p == int(p) else p, "description": text})
         q = {"number": r.q_num, "label": f"{form}·Q{r.q_num}", "title": _heading(form, r),
              "name": r.name, "type": r.type, "points": r.points, "items": items}
-        if r.type in ("fib", "code") and r.rubric:
+        if r.type in ("fib", "code", "sa") and r.rubric:
             q["scoring"] = scoring_caption(r)
         if tiers(r):
             q["tiered"] = True
