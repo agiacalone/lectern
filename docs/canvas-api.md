@@ -118,6 +118,7 @@ in place of `--term`.
 | `grades-export` | Writes the gradebook as the CSV Canvas's *Export* button produces. |
 | `roster-check` | Compares Canvas enrolments with the registrar roster. |
 | `audit` | Finds work that was never graded or never posted, and settings that skew the weighted score. |
+| `class-notes` | Writes each exam's and lab's grading status into its section's class note. Writes the vault only, never Canvas. |
 
 ### Export the gradebook
 
@@ -228,6 +229,44 @@ grades became visible.
 - Canvas has no REST call for this. The command uses the GraphQL mutation
   `postAssignmentGrades` (`canvas_grading.post_assignment_grades`), which
   `discussions apply --post` also uses.
+
+### Class notes follow the grading
+
+Each class note lists the term's exams under *Exams administered* and its labs
+under *Labs administered*, one line per item. After `grades-push --apply` or
+`grades-post --apply`, `reg-canvas` writes the grading status of each exam or
+lab it touched onto that item's line. It does this for every section the
+command covered. The segment reads, for example:
+
+```
+✅ **grades posted 2026-12-07** · 61 graded, 1 excused · Canvas mean 40.7/50, median 42 · Canvas assignment 1968047 %%reg-canvas%%
+```
+
+- **Which line.** A Canvas assignment named `Exam N`, `Lab N` (any suffix) or
+  `Final Exam` belongs to the line that starts `- **Exam N**`, `- **Lab N**` or
+  `- **Final**`. A label with a note in parentheses still matches, as in
+  `- **Exam 3 (final)**`. Discussions and other work have no line and are
+  skipped.
+- **Only its own text.** The segment ends with the Obsidian comment
+  `%%reg-canvas%%`, which reading view hides. A later run replaces that segment
+  and leaves the rest of the line alone. An item with no line yet gets a new
+  line at the end of its section, which you can then edit freely.
+- **The figures are Canvas's.** Counts, mean and median come from the live
+  submissions, and the dates from Canvas's own grading and posting times. A
+  rerun with nothing new changes nothing. They can differ from a hand-written
+  summary, for example after a late regrade.
+- **States.** `✅ grades posted` (all visible), `◐ grades posted, N still
+  hidden`, `◐ grades entered, hidden from students`, and `◐ partly graded,
+  N of M` while most students have no grade.
+- **Never fails the command.** If Canvas refuses the read, the push or post
+  still succeeds and the class note is left alone, with a line saying so.
+
+To bring every line up to date at once, for instance after grading done by
+hand in Canvas:
+
+```sh
+reg-canvas class-notes --term fa26 --vault-root <V>            # add --dry-run to preview
+```
 
 ### Post an announcement
 

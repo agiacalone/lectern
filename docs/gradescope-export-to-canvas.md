@@ -116,6 +116,9 @@ The section's Canvas course ID comes from its class note (`reg-canvas courses
 
 ## 5. Records
 
+- **Class note**: nothing to do. `grades-push --apply` and `grades-post
+  --apply` write the exam's grading status onto its line in each section's
+  class note. Run `reg-canvas class-notes` if grades changed in Canvas by hand.
 - **Grade breakdown page**: render `archives/<term>-<sec>/assignments/exam<N>.md`
   with `reg-gradebook build` from a registry listing each exam's scores, note
   and analysis. Use paths relative to the registry file. Check first that the
