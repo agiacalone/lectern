@@ -16,12 +16,19 @@ Read-only:
 - ``audit``          find ungraded or unposted work and gradebook settings
                      that skew the weighted score
                      (:mod:`lectern.canvas_grading`)
+- ``class-notes``    record each exam's and lab's grading status in its
+                     section's class note (writes the vault only;
+                     :mod:`lectern.class_note_grades`)
 
 Writes (**dry run unless ``--apply``**):
 
 - ``grades-push``    apply a Canvas-format import CSV, changed cells only
 - ``grades-post``    post an assignment's hidden grades, so students see them
                      (``--graded-only`` leaves ungraded students hidden)
+
+After ``grades-push --apply`` or ``grades-post --apply``, each exam or lab it
+touched gets its grading status written into the section's class note, so the
+note never falls behind the grading.
 - ``announce``       post an announcement (e.g. ``reg-c50 post``'s ANNOUNCE.md)
 - ``discussion``     create a discussion topic, unpublished by default
 - ``assignment``     create an assignment (``--lab N`` fills it from the vault)
@@ -50,7 +57,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from lectern import canvas_grading
+from lectern import canvas_grading, class_note_grades
 from lectern.canvas_api import CanvasClient, CanvasError
 from lectern.c50 import C50Error, class_note_path, sections_for, spec_path
 from lectern.student_id import pad_student_id
@@ -506,6 +513,9 @@ def cmd_grades_push(client: CanvasClient, args) -> int:
         return 0
     apply_push(client, t.course_id, changes)
     print(f"posted {len(changes)} grade(s)")
+    live = {a["id"]: a for a in gb.assignments}
+    for aid in sorted({c.assignment_id for c in changes}):
+        record_in_class_note(client, t, live[aid])
     return 0
 
 
@@ -564,6 +574,8 @@ def cmd_grades_post(client: CanvasClient, args) -> int:
                   f"{n['ungraded']} ungraded; {n['hidden']} hidden; posting policy {policy}")
             if not n["hidden"]:
                 print("    nothing hidden; skipped")
+                if args.apply:
+                    record_in_class_note(client, t, a)
                 continue
             if n["ungraded"] and not args.graded_only:
                 print(f"    note: {n['ungraded']} student(s) have no grade yet. Posting to "
@@ -577,8 +589,58 @@ def cmd_grades_post(client: CanvasClient, args) -> int:
             after = posting_state(client, t.course_id, a["id"])
             print(f"    posted: {n['hidden'] - after['hidden']} grade(s) now visible"
                   + (f", {after['hidden']} still hidden" if after["hidden"] else ""))
+            record_in_class_note(client, t, a)
     if planned and not args.apply:
         print("dry run: nothing posted. Re-run with --apply to show these grades to students.")
+    return 0
+
+
+# ── class notes ─────────────────────────────────────────────────────────────
+
+
+def record_in_class_note(client: CanvasClient, t: Target, assignment: dict, *,
+                         dry_run: bool = False) -> str:
+    """Write one assignment's grading status into the section's class note.
+
+    Never fails the Canvas command that called it: a read error is reported
+    and the note is left alone. ``--course-id`` targets have no class note.
+    """
+    if t.class_note is None:
+        return "skipped"
+    if class_note_grades.item_for(assignment.get("name", "")) is None:
+        return "skipped"
+    try:
+        subs = client.get_all(f"courses/{t.course_id}/assignments/{assignment['id']}/submissions")
+        action = class_note_grades.update_note(t.class_note, assignment, subs, dry_run=dry_run)
+    except CanvasError as e:
+        print(f"    class note not updated: {e}")
+        return "error"
+    if action in ("updated", "appended", "added"):
+        verb = "would be " if dry_run else ""
+        print(f"    class note {t.class_note.name}: {assignment['name']} {verb}{action}")
+    elif action == "no-section":
+        print(f"    class note {t.class_note.name} has no "
+              f"'{class_note_grades.SECTIONS[class_note_grades.item_for(assignment['name']).kind]}'"
+              " heading; not recorded")
+    return action
+
+
+def cmd_class_notes(client: CanvasClient, args) -> int:
+    """Bring every exam and lab line in each section's class note up to date."""
+    targets = resolve_targets(args)
+    for t in targets:
+        if t.class_note is None:
+            raise CanvasCmdError("class-notes needs --term and --vault-root (a class note)")
+        print(f"{t.label} (course {t.course_id})")
+        n = 0
+        for a in client.get_all(f"courses/{t.course_id}/assignments"):
+            if class_note_grades.item_for(a.get("name", "")) is None:
+                continue
+            if record_in_class_note(client, t, a, dry_run=args.dry_run) in (
+                    "updated", "appended", "added"):
+                n += 1
+        print(f"  {n} line(s) {'would change' if args.dry_run else 'changed'}"
+              if n else "  class note already up to date")
     return 0
 
 
@@ -802,6 +864,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--exclude-sis", nargs="+", default=[], metavar="SIS[@SEC]",
                     help="course staff enrolled as students; @326-03 limits to one section")
     sp.set_defaults(func=cmd_audit)
+
+    sp = sub.add_parser("class-notes",
+                        help="record each exam's and lab's grading status in its class note")
+    target(sp)
+    sp.add_argument("--dry-run", action="store_true", help="show what would change")
+    sp.set_defaults(func=cmd_class_notes)
 
     sp = sub.add_parser("grades-push", help="apply a Canvas-format import CSV (changed cells)")
     target(sp, need_section=True)
