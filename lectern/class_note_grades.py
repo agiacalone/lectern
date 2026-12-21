@@ -29,7 +29,10 @@ SECTIONS = {"exam": "Exams administered", "lab": "Labs administered"}
 # "Exam 2", "Lab 1 - Threads", "Lab 2 - Concurrent Processing, …", "Final Exam".
 _ITEM = re.compile(r"^\s*(exam|lab)\s*(\d+)\b", re.IGNORECASE)
 _FINAL = re.compile(r"^\s*final(\s+exam)?\b", re.IGNORECASE)
-_SEGMENT = re.compile(r"(?: · )?[^·\n]*?\*\*grades? [^\n]*?" + re.escape(MARKER))
+# Every head render_segment can write: "**grades entered/posted …" and
+# "**partly graded, N of M**". A head missing here is never replaced.
+_SEGMENT = re.compile(r"(?: · )?[^·\n]*?\*\*(?:grades? |partly graded, \d)[^\n]*?"
+                      + re.escape(MARKER))
 
 
 @dataclass(frozen=True)
