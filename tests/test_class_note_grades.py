@@ -117,6 +117,26 @@ def test_a_rerun_replaces_only_its_own_segment():
     assert action == "unchanged" and same == twice
 
 
+@pytest.mark.parametrize("before", [
+    subs([360] + [None] * 61),              # partly graded
+    subs([40, 45], posted=None),            # entered, hidden
+    subs([40]) + subs([45], posted=None),   # some still hidden
+    subs([40, 45]),                         # posted
+], ids=["partly", "hidden", "some-hidden", "posted"])
+def test_every_kind_of_status_is_replaced_by_the_next_one(before):
+    """A "partly graded" status used to match nothing, so it stayed forever."""
+    item = cng.Item("exam", "Exam 1")
+    first = cng.render_segment(cng.status_from_submissions(EXAM1, before), date(2026, 12, 8))
+    after = cng.render_segment(cng.status_from_submissions(EXAM1, subs([41, 42, 43])),
+                               date(2026, 12, 21))
+    text, _ = cng.apply_segment(NOTE, item, first, "Exam 1")
+    text, action = cng.apply_segment(text, item, after, "Exam 1")
+    line = next(l for l in text.split("\n") if l.startswith("- **Exam 1**"))
+    assert action == "updated"
+    assert line == ("- **Exam 1** — [[exams/exam_1/PROVENANCE|Intro]] · built 2026-09-28 · 50 pts"
+                    " · " + after)
+
+
 def test_a_label_with_a_parenthetical_still_matches():
     text, action = cng.apply_segment(NOTE, cng.Item("exam", "Exam 3"), seg(7), "Exam 3")
     assert action == "appended"
