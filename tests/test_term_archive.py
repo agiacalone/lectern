@@ -205,3 +205,21 @@ def test_check_bundle_detects_exam_drift(tmp_path):
     ok, fail, issues = check_bundle(bundle)
     assert fail >= 1
     assert any("dummy_exam" in i for i in issues)
+
+
+def test_per_course_schema_beats_the_shared_folder_schema(tmp_path):
+    """378-478/ holds 478's generic schema; 378 must get its own file."""
+    from lectern.term_archive import _resolve_schema_path
+
+    d = tmp_path / "classes" / "378-478"
+    d.mkdir(parents=True)
+    (d / "gradebook-schema.yaml").write_text("course: CECS 478\n")
+    (d / "gradebook-schema-378.yaml").write_text("course: CECS 378\n")
+
+    def resolve(course):
+        return _resolve_schema_path(ArchiveConfig(
+            course=course, course_dir="378-478", term="fa26", section="01",
+            vault_root=tmp_path))
+
+    assert resolve("CECS 378").name == "gradebook-schema-378.yaml"
+    assert resolve("CECS 478").name == "gradebook-schema.yaml"

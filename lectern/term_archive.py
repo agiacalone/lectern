@@ -46,6 +46,7 @@ from lectern.github_bind import (
     write_github_csv,
 )
 from lectern.gradebook import (
+    _course_num,
     grade_distribution,
     import_canvas as gradebook_import_canvas,
     load_schema,
@@ -293,8 +294,13 @@ def _join_roster_and_grades(cfg: ArchiveConfig, bundle: Path, manifest: dict) ->
 def _resolve_schema_path(cfg: ArchiveConfig) -> Path | None:
     if cfg.schema_path is not None:
         return cfg.schema_path if cfg.schema_path.exists() else None
-    candidate = cfg.vault_root / "classes" / cfg.course_dir / "gradebook-schema.yaml"
-    return candidate if candidate.exists() else None
+    course_dir = cfg.vault_root / "classes" / cfg.course_dir
+    # A shared folder (378-478/) holds one schema per course beside a generic one.
+    # The generic file belongs to one course only, so the per-course file wins.
+    for name in (f"gradebook-schema-{_course_num(cfg.course)}.yaml", "gradebook-schema.yaml"):
+        if (course_dir / name).exists():
+            return course_dir / name
+    return None
 
 
 def _ingest_gradebook(cfg: ArchiveConfig, bundle: Path, manifest: dict) -> None:

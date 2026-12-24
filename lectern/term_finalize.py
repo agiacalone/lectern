@@ -33,7 +33,11 @@ def _now_iso() -> str:
 
 def _discover_sections(vault: Path, term: str) -> list[Path]:
     out = []
-    for p in sorted((vault / "classes").glob(f"**/*-{term}.md")):
+    root = vault / "classes"
+    for p in sorted(root.glob(f"**/*-{term}.md")):
+        # A backup folder such as .bak-2026-12-07/ can hold a copy of a class note.
+        if any(part.startswith(".") for part in p.relative_to(root).parts):
+            continue
         try:
             fm, _ = split_frontmatter(p.read_text())
         except ValueError:
@@ -41,6 +45,15 @@ def _discover_sections(vault: Path, term: str) -> list[Path]:
         if fm.get("type") == "class-note" and str(fm.get("term")) == term:
             out.append(p)
     return out
+
+
+def _semester_note(vault: Path, term: str) -> Path | None:
+    """The term's semester note, preferring ``classes/semesters/``."""
+    for p in (vault / "classes" / "semesters" / f"{term}.md",
+              vault / "classes" / f"{term}.md"):
+        if p.exists():
+            return p
+    return None
 
 
 def _reconcile_manifest(bundle: Path, dist: dict, dry_run: bool) -> tuple[dict, bool]:
@@ -138,10 +151,12 @@ def main(argv=None) -> int:
         dfw_weighted += float(dfw) * int(enrolled or 0)
 
     overall_dfw = round(dfw_weighted / enrolled_sum, 3) if enrolled_sum else 0.0
-    sem_path = vault / "classes" / f"{term}.md"
+    sem_path = _semester_note(vault, term)
     print(f"\nrollup: enrolled={enrolled_sum} completed={completed_sum} "
           f"withdrew={withdrew_sum} overall-dfw={overall_dfw}")
-    if sem_path.exists() and not dry:
+    if sem_path is None:
+        print(f"semester note not found for {term}; rollup not written", file=sys.stderr)
+    elif not dry:
         sem_path.write_text(set_frontmatter_fields(sem_path.read_text(), {
             "total-enrolled": enrolled_sum,
             "total-completed": completed_sum,
