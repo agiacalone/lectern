@@ -66,3 +66,33 @@ def test_missing_gradebook_aborts(tmp_path):
     (V/"classes"/"326"/"archives"/"fa26-01"/"gradebook.csv").unlink()
     assert fin_main(["--term","fa26","--vault-root",str(V)]) == 1
     assert fin_main(["--term","fa26","--vault-root",str(V),"--allow-missing"]) == 0
+
+def test_backup_copy_of_class_note_is_ignored(tmp_path):
+    V = _vault(tmp_path)
+    cn = _section(V, "326", "326", "01", "fa26", 4, ["A","B","B","C"])
+    bak = V/"classes"/"326"/"archives"/"fa26-01"/"recon-lab2"/".bak-2026-12-07"/cn.name
+    bak.parent.mkdir(parents=True)
+    bak.write_text(cn.read_text())
+    before = bak.read_text()
+    assert fin_main(["--term","fa26","--vault-root",str(V)]) == 0
+    assert bak.read_text() == before
+    sem, _ = split_frontmatter((V/"classes"/"fa26.md").read_text())
+    assert sem["total-enrolled"] == 4   # counted once
+
+def test_semester_note_in_semesters_folder_is_finalized(tmp_path):
+    V = _vault(tmp_path)
+    _section(V, "326", "326", "01", "fa26", 4, ["A","B","B","C"])
+    (V/"classes"/"semesters").mkdir()
+    (V/"classes"/"fa26.md").rename(V/"classes"/"semesters"/"fa26.md")
+    assert fin_main(["--term","fa26","--vault-root",str(V)]) == 0
+    sem, body = split_frontmatter((V/"classes"/"semesters"/"fa26.md").read_text())
+    assert sem["status"] == "finalized"
+    assert sem["total-enrolled"] == 4
+    assert "MINE" in body
+
+def test_missing_semester_note_is_reported(tmp_path, capsys):
+    V = _vault(tmp_path)
+    _section(V, "326", "326", "01", "fa26", 4, ["A"])
+    (V/"classes"/"fa26.md").unlink()
+    assert fin_main(["--term","fa26","--vault-root",str(V)]) == 0
+    assert "semester note not found" in capsys.readouterr().err
